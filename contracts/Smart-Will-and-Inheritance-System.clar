@@ -9,6 +9,10 @@
 (define-constant ERR-INVALID-TIMELOCK (err u108))
 (define-constant ERR-SIGNATURE-REQUIRED (err u109))
 
+(define-constant ERR-AMENDMENT-LIMIT (err u110))
+(define-constant ERR-TOTAL-PERCENTAGE-EXCEEDED (err u111))
+(define-constant ERR-BENEFICIARY-NOT-FOUND (err u112))
+
 (define-data-var next-will-id uint u1)
 
 (define-map wills
@@ -271,4 +275,97 @@
 
 (define-read-only (get-next-will-id)
   (var-get next-will-id)
+)
+
+(define-map will-amendments
+  { will-id: uint }
+  { amendment-count: uint, last-amended: uint }
+)
+
+(define-map amendment-history
+  { will-id: uint, amendment-id: uint }
+  { 
+    amended-by: principal, 
+    amendment-type: (string-ascii 20),
+    beneficiary: principal,
+    old-percentage: uint,
+    new-percentage: uint,
+    block-height: uint
+  }
+)
+
+(define-public (amend-beneficiary (will-id uint) (beneficiary principal) (new-percentage uint))
+  (let
+    (
+      (will-data (unwrap! (map-get? wills { will-id: will-id }) ERR-WILL-NOT-FOUND))
+      (existing-beneficiary (unwrap! (map-get? beneficiaries { will-id: will-id, beneficiary: beneficiary }) ERR-BENEFICIARY-NOT-FOUND))
+      (amendments (default-to { amendment-count: u0, last-amended: u0 } (map-get? will-amendments { will-id: will-id })))
+      (amendment-id (+ (get amendment-count amendments) u1))
+    )
+    (asserts! (is-eq (get creator will-data) tx-sender) ERR-NOT-AUTHORIZED)
+    (asserts! (not (get executed will-data)) ERR-WILL-ALREADY-EXECUTED)
+    (asserts! (not (get claimed existing-beneficiary)) ERR-WILL-ALREADY-EXECUTED)
+    (asserts! (and (> new-percentage u0) (<= new-percentage u100)) ERR-INVALID-AMOUNT)
+    (asserts! (< (get amendment-count amendments) u10) ERR-AMENDMENT-LIMIT)
+    (map-set beneficiaries
+      { will-id: will-id, beneficiary: beneficiary }
+      (merge existing-beneficiary { allocation-percentage: new-percentage })
+    )
+    (map-set amendment-history
+      { will-id: will-id, amendment-id: amendment-id }
+      {
+        amended-by: tx-sender,
+        amendment-type: "modify",
+        beneficiary: beneficiary,
+        old-percentage: (get allocation-percentage existing-beneficiary),
+        new-percentage: new-percentage,
+        block-height: stacks-block-height
+      }
+    )
+    (map-set will-amendments
+      { will-id: will-id }
+      { amendment-count: amendment-id, last-amended: stacks-block-height }
+    )
+    (ok true)
+  )
+)
+
+(define-public (remove-beneficiary (will-id uint) (beneficiary principal))
+  (let
+    (
+      (will-data (unwrap! (map-get? wills { will-id: will-id }) ERR-WILL-NOT-FOUND))
+      (existing-beneficiary (unwrap! (map-get? beneficiaries { will-id: will-id, beneficiary: beneficiary }) ERR-BENEFICIARY-NOT-FOUND))
+      (amendments (default-to { amendment-count: u0, last-amended: u0 } (map-get? will-amendments { will-id: will-id })))
+      (amendment-id (+ (get amendment-count amendments) u1))
+    )
+    (asserts! (is-eq (get creator will-data) tx-sender) ERR-NOT-AUTHORIZED)
+    (asserts! (not (get executed will-data)) ERR-WILL-ALREADY-EXECUTED)
+    (asserts! (not (get claimed existing-beneficiary)) ERR-WILL-ALREADY-EXECUTED)
+    (asserts! (< (get amendment-count amendments) u10) ERR-AMENDMENT-LIMIT)
+    (map-delete beneficiaries { will-id: will-id, beneficiary: beneficiary })
+    (map-set amendment-history
+      { will-id: will-id, amendment-id: amendment-id }
+      {
+        amended-by: tx-sender,
+        amendment-type: "remove",
+        beneficiary: beneficiary,
+        old-percentage: (get allocation-percentage existing-beneficiary),
+        new-percentage: u0,
+        block-height: stacks-block-height
+      }
+    )
+    (map-set will-amendments
+      { will-id: will-id }
+      { amendment-count: amendment-id, last-amended: stacks-block-height }
+    )
+    (ok true)
+  )
+)
+
+(define-read-only (get-amendment-count (will-id uint))
+  (default-to { amendment-count: u0, last-amended: u0 } (map-get? will-amendments { will-id: will-id }))
+)
+
+(define-read-only (get-amendment-history (will-id uint) (amendment-id uint))
+  (map-get? amendment-history { will-id: will-id, amendment-id: amendment-id })
 )
