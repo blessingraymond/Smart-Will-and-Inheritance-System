@@ -9,6 +9,10 @@ requirements = []
 path = 'contracts/Smart-Will-and-Inheritance-System.clar'
 clarity_version = 3
 epoch = 3.1
+[contracts.will-health-monitor]
+path = 'contracts/will-health-monitor.clar'
+clarity_version = 3
+epoch = 3.1
 [repl.analysis]
 passes = ['check_checker']
 
